@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RUFit metrics &amp; T3.2 pilot explorer</title>
+<title>RUFit indicators &amp; metrics explorer</title>
 <style>
 .viz-root{color-scheme:light;
   --bg:#f5f5f3;--surface-1:#fcfcfb;--surface-2:#f0efec;--border:#e2e1dc;
@@ -221,11 +221,17 @@ select:disabled{opacity:.5}
 
 .mt td.src-cell.has-text{text-decoration:underline dotted var(--text-muted);text-underline-offset:3px;cursor:help}
 #tip{max-width:420px}
+
+.mt th[data-ts]{cursor:pointer;user-select:none;white-space:nowrap}
+.mt th[data-ts]:hover{color:var(--text-primary)}
+.mt th.sorted{color:var(--text-primary)}
+.mt th .arr{font-size:10px;color:var(--text-muted);margin-left:2px}
+.mt th.sorted .arr{color:var(--accent)}
 </style>
 </head>
 <body>
 <div class="viz-root" id="root">
-  <h1>RUFit metrics &amp; T3.2 pilot explorer</h1>
+  <h1>RUFit indicators &amp; metrics explorer</h1>
   <p class="sub">Links two sources: the WP1 metrics list (requirements mapped to RUFit pillars and indicators) and the T3.2 pilot, where discipline representatives assessed each indicator. Use the filters or click any pillar, indicator, data type or discipline in the views to filter everything on the page. Selecting an indicator opens its card with the pilot relevance answers and sample metrics.</p>
 
   <div class="filters" role="toolbar" aria-label="Filters">
@@ -254,8 +260,8 @@ select:disabled{opacity:.5}
 
   <section class="card">
     <h2 style="font-size:16px;margin:0 0 4px">Metrics <span id="count" style="color:var(--text-secondary);font-weight:400"></span></h2>
-    <p class="hint">Click a row to expand. Click an indicator tag to select it.</p>
-    <div class="tbl-scroll" id="tblScroll"><table class="mt"><thead><tr><th>ID</th><th>Metric</th><th>Indicator(s)</th><th class="hide-sm">Source</th><th class="hide-sm">Data type</th></tr></thead><tbody id="tbody"></tbody></table></div>
+    <p class="hint">Click a row to expand. Click an indicator tag to select it. Click a column heading to sort (click again to reverse).</p>
+    <div class="tbl-scroll" id="tblScroll"><table class="mt"><thead><tr><th data-ts="id">ID <span class="arr"></span></th><th data-ts="label">Metric <span class="arr"></span></th><th data-ts="ind">Indicator(s) <span class="arr"></span></th><th class="hide-sm" data-ts="src">Source <span class="arr"></span></th><th class="hide-sm" data-ts="dtype">Data type <span class="arr"></span></th></tr></thead><tbody id="tbody"></tbody></table></div>
   </section>
   <footer id="foot"></footer>
   <div id="tip" role="tooltip"></div>
@@ -280,6 +286,12 @@ const A4KEYS = ["yes","mid","no","dk"];
 const A4NAME = q => ({yes:"Yes", mid: q==="q1" ? "Mostly" : "Partly", no:"No", dk:"I don't know", none:"No answer"});
 const A4LET = q => ({yes:"Y", mid: q==="q1" ? "M" : "P", no:"N", dk:"?", none:""});
 const a4Style = a => a==="none" ? "background:var(--q0);color:var(--text-muted)" : `background:var(--r-${a});color:var(--r-${a}-ink)`;
+const indName = id => IND.get(id).name.toLowerCase();
+const npLast = (a,b) => (IND.get(a).notInPilot ? 1 : 0) - (IND.get(b).notInPilot ? 1 : 0);
+const sortInds = (ids, def) => st.isort === "az" ? ids.sort((a,b) => npLast(a,b) || indName(a).localeCompare(indName(b)) || a.localeCompare(b))
+  : st.isort === "za" ? ids.sort((a,b) => npLast(a,b) || indName(b).localeCompare(indName(a)) || a.localeCompare(b)) : ids.sort(def);
+const sortPicker = defLabel => `<div class="qsel"><span class="lbl" style="color:var(--text-secondary);font-size:12px;align-self:center;margin-right:4px">Sort indicators</span>${[["default",defLabel],["az","Name A–Z"],["za","Name Z–A"]].map(([k,t]) => `<button class="chip" data-isort="${k}" aria-pressed="${st.isort===k}">${esc(t)}</button>`).join("")}</div>`;
+function bindSortPicker(el){ el.querySelectorAll("[data-isort]").forEach(b => b.onclick = () => { st.isort = b.dataset.isort; renderView(); }); }
 const ansPicker = q => `<div class="qsel"><span class="lbl" style="color:var(--text-secondary);font-size:12px;align-self:center;margin-right:4px">Answer type</span>${[...A4KEYS,"none"].map(k => `<button class="chip" data-ans="${k}" aria-pressed="${st.ans.has(k)}">${esc(A4NAME(q)[k])}</button>`).join("")}</div>`;
 function bindAnsPicker(el){ el.querySelectorAll("[data-ans]").forEach(b => b.onclick = () => { const k = b.dataset.ans; if (st.ans.has(k)){ if (st.ans.size === 1) return; st.ans.delete(k); } else st.ans.add(k); if (st.disc) render(); else { syncFilters(); renderView(); } }); }
 const a4Legend = q => `<span class="legend" style="margin:0">${A4KEYS.map(a => `<span class="ans"><i style="background:var(--r-${a})"></i>${A4NAME(q)[a]}</span>`).join("")}<span class="ans"><i style="background:var(--q0);box-shadow:inset 0 0 0 1px var(--border)"></i>No answer</span></span>`;
@@ -312,6 +324,7 @@ const byId = (a,b) => pOrder(a)-pOrder(b) || a.localeCompare(b);
 
 // discipline filter works on indicators: an indicator passes if the chosen discipline's (recoded) Q2 answer matches
 st.ans = new Set(["yes"]);
+st.isort = "default"; st.tsort = {key:"id", dir:1};
 const ansLabel = q => [...A4KEYS,"none"].filter(k => st.ans.has(k)).map(k => A4NAME(q)[k]).join(" + ");
 const indPass = id => !st.disc || (inPilot(id) && A4(IND.get(id).resp[st.disc]?.[activeQ()]) !== undefined && st.ans.has(A4(IND.get(id).resp[st.disc]?.[activeQ()])));
 const vp = m => st.disc ? m.pinds.filter(indPass) : m.pinds;
@@ -406,12 +419,13 @@ function openMetric(id){
 // ---------- overview: pillars & indicators ----------
 function viewOverview(el){
   const R = rows("i");
-  el.innerHTML = `<p class="hint">Each column is a RUFit pillar; bars show how many WP1 metrics map to each indicator. Coloured dots after a name mean an indicator with the same name exists in another pillar. Click an indicator to select it.</p><div class="cols" id="cols"></div>`;
+  el.innerHTML = `${sortPicker("Most metrics")}<p class="hint">Each column is a RUFit pillar; bars show how many WP1 metrics map to each indicator. Coloured dots after a name mean an indicator with the same name exists in another pillar. Click an indicator to select it.</p><div class="cols" id="cols"></div>`;
   const cols = el.querySelector("#cols");
+  bindSortPicker(el);
   const ps = st.pillars.size ? PILLARS.filter(p => st.pillars.has(p)) : PILLARS;
   ps.forEach(p => {
     const pr = R.filter(m => m.pillar === p);
-    const c = [...cnt(pr, vp)].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0]));
+    const cm = cnt(pr, vp); const c = sortInds([...cm.keys()], (a,b) => cm.get(b)-cm.get(a) || a.localeCompare(b)).map(k => [k, cm.get(k)]);
     const max = Math.max(1, ...c.map(d => d[1]));
     const col = document.createElement("div"); col.className = "col";
     col.innerHTML = `<h3><i class="dot" style="background:${PVAR[p]}"></i>${esc(p)}</h3><div class="meta">${pr.length} metrics · ${c.length} indicators</div>`;
@@ -438,12 +452,12 @@ function viewDiscMatrix(el){
   const R = rows("c");
   const metIds = new Set(R.flatMap(m => m.pinds));
   const C = cnt(R, m => m.pinds);
-  const ids = INDS.filter(i => !i.notInPilot && metIds.has(i.id)).map(i => i.id).sort(byId);
+  const ids = sortInds(INDS.filter(i => !i.notInPilot && metIds.has(i.id)).map(i => i.id), byId);
   const Q = activeQ(), QI = QINFO[Q], NM = A4NAME(Q), an = ansLabel(Q);
   const max = Math.max(1, ...ids.map(i => C.get(i)||0));
   const steps = ["--q2","--q3","--q4","--q5","--q6","--q7"];
   const stp = v => steps[Math.min(steps.length-1, Math.floor(Math.sqrt(v/max)*steps.length))];
-  el.innerHTML = `${ansPicker(Q)}<p class="hint">${esc(QI.short)}: ${Q==="q1" ? "Do you understand it? Are labels and descriptions clear?" : "Is this indicator relevant to your discipline?"} Rows are indicators, columns the pilot disciplines. A filled cell means the discipline answered <b>${esc(an)}</b> (you can pick several answer types to combine them); the number and shade show how many WP1 metrics are mapped to the indicator. The last column counts how many disciplines answered ${esc(an)}.  Click a column header to filter by discipline (indicators it answered ${esc(an)}), a row or cell to select the indicator.</p>
+  el.innerHTML = `${ansPicker(Q)}${sortPicker("Pillar & ID")}<p class="hint">${esc(QI.short)}: ${Q==="q1" ? "Do you understand it? Are labels and descriptions clear?" : "Is this indicator relevant to your discipline?"} Rows are indicators, columns the pilot disciplines. A filled cell means the discipline answered <b>${esc(an)}</b> (you can pick several answer types to combine them); the number and shade show how many WP1 metrics are mapped to the indicator. The last column counts how many disciplines answered ${esc(an)}.  Click a column header to filter by discipline (indicators it answered ${esc(an)}), a row or cell to select the indicator.</p>
    <div class="scale">${esc(an)}, metrics: 1 ${steps.map(s=>`<i style="background:var(${s})"></i>`).join("")} ${max} &nbsp;·&nbsp; <i style="background:var(--q0);border:1px solid var(--border)"></i> other answer</div>
    <div class="hm-scroll"><table class="hm"><thead><tr><th></th>${DISCS.map(d => `<th class="${st.disc===d?"sel":""}" data-dc="${esc(d)}"><div>${esc(d)}</div></th>`).join("")}<th><div>${esc(an)}: disciplines</div></th></tr></thead><tbody>
    ${ids.map(i => { const I = IND.get(i), v = C.get(i)||0; let n = 0;
@@ -451,7 +465,7 @@ function viewDiscMatrix(el){
        return `<td data-c="${esc(i)}\u0001${esc(d)}" class="${st.ind===i&&st.disc===d?"sel":""}" style="${hit ? `background:var(${stp(v)});color:var(${stp(v)}-ink)` : "background:var(--q0)"}">${hit ? v : ""}</td>`; }).join("");
      return `<tr><th data-i="${esc(i)}" title="${esc(lab(i))}" style="${st.ind===i?"font-weight:700;color:var(--text-primary)":""}"><i class="dot" style="background:${PVAR[I.pillar]}"></i>${esc(lab(i))}</th>${cells}<td style="background:none;color:var(--text-secondary)">${n}/${DISCS.length}</td></tr>`; }).join("")}
    </tbody></table></div>`;
-  bindAnsPicker(el);
+  bindAnsPicker(el); bindSortPicker(el);
   if (!ids.length) el.querySelector(".hm-scroll").innerHTML = `<p class="hint">No indicators match the filters.</p>`;
   el.querySelectorAll("[data-dc]").forEach(h => h.onclick = () => { st.disc = st.disc===h.dataset.dc ? null : h.dataset.dc; render(); });
   el.querySelectorAll("th[data-i]").forEach(h => h.onclick = () => setInd(h.dataset.i));
@@ -720,19 +734,19 @@ function viewSunburst3D(el){
 function viewMatrix(el){
   const R = rows("d");
   const dts = ALL_DT;
-  const inds = [...cnt(R, m => vp(m))].map(d => d[0]).sort(byId);
+  const inds = sortInds([...cnt(R, m => vp(m))].map(d => d[0]), byId);
   const M = new Map(); R.forEach(m => vp(m).forEach(i => { const k = i+"\u0001"+m.dtype; M.set(k,(M.get(k)||0)+1); }));
   const max = Math.max(1, ...M.values());
   const steps = ["--q1","--q2","--q3","--q4","--q5","--q6","--q7"];
   const stp = v => steps[Math.min(steps.length-1, Math.floor(Math.sqrt(v/max)*steps.length))];
   const col = v => v ? `var(${stp(v)})` : "var(--q0)";
   const ink = v => v ? `var(${stp(v)}-ink)` : "var(--text-primary)";
-  el.innerHTML = `${ansPicker("q2")}<p class="hint">${st.disc ? `Showing only indicators that ${esc(st.disc)} answered <b>${esc(ansLabel("q2"))}</b> for relevance (Q2). ` : "The answer type applies when a pilot discipline is chosen in the filters (Q2 relevance). "}Which indicators have WP1 metrics for which data types. Stronger yellow = more metrics (square-root scale, max ${max}). Row dot shows the pillar. Click a row, a column header or a cell to filter.</p>
+  el.innerHTML = `${ansPicker("q2")}${sortPicker("Pillar & ID")}<p class="hint">${st.disc ? `Showing only indicators that ${esc(st.disc)} answered <b>${esc(ansLabel("q2"))}</b> for relevance (Q2). ` : "The answer type applies when a pilot discipline is chosen in the filters (Q2 relevance). "}Which indicators have WP1 metrics for which data types. Stronger yellow = more metrics (square-root scale, max ${max}). Row dot shows the pillar. Click a row, a column header or a cell to filter.</p>
    <div class="scale">0 <i style="background:var(--q0);border:1px solid var(--border)"></i>${steps.map(s=>`<i style="background:var(${s})"></i>`).join("")} ${max}</div>
    <div class="hm-scroll"><table class="hm"><thead><tr><th></th>${dts.map(d => `<th class="${st.dt===d?"sel":""}" data-dt="${esc(d)}"><div>${esc(d)}</div></th>`).join("")}</tr></thead><tbody>
    ${inds.map(i => `<tr><th data-i="${esc(i)}" title="${esc(lab(i))}" style="${st.ind===i?"font-weight:700;color:var(--text-primary)":""}"><i class="dot" style="background:${PVAR[IND.get(i).pillar]}"></i>${esc(lab(i))}</th>${dts.map(d => { const v = M.get(i+"\u0001"+d)||0; return `<td data-c="${esc(i)}\u0001${esc(d)}" class="${st.ind===i&&st.dt===d?"sel":""}" style="background:${col(v)};color:${ink(v)}">${v||""}</td>`; }).join("")}</tr>`).join("")}
    </tbody></table></div>`;
-  bindAnsPicker(el);
+  bindAnsPicker(el); bindSortPicker(el);
   if (!inds.length) el.querySelector(".hm-scroll").innerHTML = `<p class="hint">No metrics match the filters.</p>`;
   el.querySelectorAll("[data-dt]").forEach(h => h.onclick = () => { st.dt = st.dt===h.dataset.dt ? null : h.dataset.dt; render(); });
   el.querySelectorAll("th[data-i]").forEach(h => h.onclick = () => setInd(h.dataset.i));
@@ -745,6 +759,10 @@ function viewMatrix(el){
 // ---------- table ----------
 function renderTable(){
   const R = rows(); $("#count").textContent = `· ${R.length} of ${DATA.length}`;
+  const TK = {id:m => m.id, label:m => m.label.toLowerCase(), ind:m => m.pinds.map(i => IND.get(i).name).join(", ").toLowerCase(), src:m => m.src.toLowerCase(), dtype:m => m.dtype.toLowerCase()};
+  const {key, dir} = st.tsort, kf = TK[key];
+  R.sort((a,b) => dir * (kf(a).localeCompare(kf(b), undefined, {numeric:true}) || a.id.localeCompare(b.id, undefined, {numeric:true})));
+  document.querySelectorAll("th[data-ts]").forEach(th => { const on = th.dataset.ts === key; th.classList.toggle("sorted", on); th.setAttribute("aria-sort", on ? (dir > 0 ? "ascending" : "descending") : "none"); th.querySelector(".arr").textContent = on ? (dir > 0 ? "▲" : "▼") : "↕"; });
   const tb = $("#tbody"); tb.innerHTML = "";
   if (!R.length){ tb.innerHTML = `<tr><td colspan="5" class="hint">No metrics match the filters.</td></tr>`; return; }
   const frag = document.createDocumentFragment();
@@ -773,6 +791,7 @@ function renderTable(){
 function renderView(){ const el = $("#view"); hideTip();
   ({overview:viewOverview, sunburst:viewSunburst, matrix:viewMatrix, disc:viewDiscMatrix, discQ1:viewDiscMatrix})[st.view](el); }
 function render(){ syncFilters(); renderKpis(); renderCard(); renderView(); renderTable(); }
+document.querySelectorAll("th[data-ts]").forEach(th => th.onclick = () => { const k = th.dataset.ts; st.tsort = st.tsort.key === k ? {key:k, dir:-st.tsort.dir} : {key:k, dir:1}; renderTable(); });
 buildFilters(); render();
 let rz, lastW = innerWidth; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (innerWidth === lastW) return; lastW = innerWidth; if (["sunburst"].includes(st.view)) renderView(); }, 200); });
 
